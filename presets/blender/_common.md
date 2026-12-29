@@ -22,6 +22,11 @@ Film assistant category. The agent works through the NOLGIA Bridge tools
 
 ## While working
 
+- Reach Blender only through these NOLGIA tools. Never drive it from outside the
+  plugin: no AppleScript or `osascript`, no COM, no Windows UI automation, no
+  simulated keystrokes or clicks, and not a second Blender started from a terminal on their file. Those skip the
+  person's Activity list, "Ask before running code" and the plugin's error
+  handling, and a bad call that way can crash Blender and lose unsaved work.
 - Change the scene in small steps: one `nolgia_app_run` per logical step, each
   returning a short summary in `result` (names created, counts, frame ranges).
 - Never delete, rename or move the person's existing objects, materials or
@@ -74,7 +79,7 @@ Film assistant category. The agent works through the NOLGIA Bridge tools
   and import them as images.
 - These generations cost credits: say what you are about to make and roughly
   what it costs (read it from the tool's estimate) before you run it. Work in
-  Blender itself is free.
+  Blender itself adds no generation cost.
 
 ## Finishing
 
