@@ -9,7 +9,7 @@ import unittest
 import support
 
 from core import AGENT_URL, BILLING_URL, COST_LINE
-from core.api import ApiClient
+from core.api import ApiClient, ApiError, NetworkError
 from core.mainthread import Quiet
 from core.chat import (
     BACKGROUND_NOTICE,
@@ -303,6 +303,49 @@ class ChatTest(unittest.TestCase):
         self.assertFalse(view["busy"])
         self.assertEqual(view["rows"][1]["failure"], "Stopped.")
 
+    def test_a_failure_is_said_in_plain_words_and_the_log_keeps_the_error(self):
+        """The notice has no status number and no system error; the log has
+        them, and an unread reply's reason once and not on every read."""
+        for err, words in (
+            (NetworkError("[Errno 11001] getaddrinfo failed"),
+             "NOLGIA could not be reached (this computer is not online). Check your connection and try again."),
+            (ApiError(502, "Bad Gateway"), "NOLGIA is having trouble. Try again in a moment."),
+        ):
+            def fail(*args, **kwargs):
+                raise err
+            with self.subTest("a reply is not read", error=str(err)):
+                owner, link = Owner(), self.link()
+                chat = self.chat(owner=owner, link=link)
+                chat.send("build a hill")
+                read, link.api.list_agent_messages = link.api.list_agent_messages, fail
+                chat._tick()
+                chat._tick()
+                self.assertEqual(chat.view()["notice"]["text"], words)
+                self.assertEqual(owner.logs, ["Chat: a reply could not be read (%s)." % err])
+                link.api.list_agent_messages = read
+                chat._tick()
+                self.assertIsNone(chat.view()["notice"], "gone with the first read that works")
+            with self.subTest("Stop does not arrive", error=str(err)):
+                link.api.interrupt_agent_session = fail
+                chat.stop()
+                self.assertEqual(chat.view()["notice"]["text"], words)
+                self.assertEqual(owner.logs[-1], "Chat: could not stop the turn (%s)." % err)
+            with self.subTest("the chat does not load", error=str(err)):
+                owner, link = Owner(), self.link()
+                link.api.list_agent_messages = fail
+                self.assertEqual(self.chat(owner=owner, link=link).view()["notice"]["text"], words)
+                self.assertEqual(owner.logs, ["Chat: %s" % err])
+            self.server.state.reset()
+            os.remove(self.store_path)
+            with self.subTest("a message is not sent", error=str(err)):
+                owner, link = Owner(), self.link()
+                chat = self.chat(owner=owner, link=link)
+                link.api.create_agent_session = fail
+                chat.send("build a hill")
+                self.assertEqual(chat.view()["notice"]["text"], words)
+                self.assertEqual(owner.logs, ["Chat: could not send (%s)." % err])
+                self.assertEqual(chat.take_restore(), "build a hill")
+
     def test_only_the_newest_replys_question_takes_answers(self):
         chat = self.chat()
         chat.send("make art")
@@ -340,9 +383,10 @@ class ChatTest(unittest.TestCase):
     def test_a_refused_sign_in_goes_back_to_the_controller_and_a_long_message_stays_in_the_box(self):
         owner = Owner()
         chat = self.chat(owner=owner, link=self.link(token="not-a-token"))
-        self.assertEqual(owner.auth_failures, ["Your NOLGIA sign in expired. Sign in again."])
+        # A 401 never says why, so the sign-in is called refused and not expired.
+        self.assertEqual(owner.auth_failures, ["NOLGIA did not accept your sign in. Sign in again."])
         chat.send("hi")
-        self.assertEqual(owner.auth_failures[-1], "Your NOLGIA sign in expired. Sign in again.")
+        self.assertEqual(owner.auth_failures[-1], "NOLGIA did not accept your sign in. Sign in again.")
         self.assertEqual(self.state()["agent_creates"], [])
         ok = self.chat()
         self.assertFalse(ok.send("x" * (MAX_CHARS + 1)))

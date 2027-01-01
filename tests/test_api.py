@@ -9,7 +9,17 @@ import unittest
 import support
 
 from core import PLUGIN_VERSION
-from core.api import ApiClient, ApiError, NetworkError, Unauthorized, normalize_base_url
+from core.api import (
+    ApiClient,
+    ApiError,
+    NetworkError,
+    Unauthorized,
+    answer_text,
+    in_brackets,
+    normalize_base_url,
+    plain_reason,
+    with_words,
+)
 from core.commands import CAPABILITIES
 
 
@@ -26,6 +36,57 @@ def register_body(instance_id="inst-1", **extra):
     }
     body.update(extra)
     return body
+
+
+class PlainWordsTest(unittest.TestCase):
+    """What a person reads about a failure: no status number, no system error
+    and no page of code. str(err) keeps all of it for the log (NOL-2952)."""
+
+    def test_the_systems_reason_in_plain_words_on_windows_macos_and_linux(self):
+        for raw, plain in (
+            ("[Errno 11001] getaddrinfo failed", "this computer is not online"),
+            ("[Errno 8] nodename nor servname provided, or not known", "this computer is not online"),
+            ("[Errno -2] Name or service not known", "this computer is not online"),
+            ("[Errno -3] Temporary failure in name resolution", "this computer is not online"),
+            ("[Errno 101] Network is unreachable", "this computer is not online"),
+            ("[WinError 10051] A socket operation was attempted to an unreachable network",
+             "this computer is not online"),
+            ("The read operation timed out", "no answer in time"),
+            ("[WinError 10061] No connection could be made because the target machine actively refused it",
+             "the connection was refused"),
+            ("[Errno 111] Connection refused", "the connection was refused"),
+            ("[WinError 10054] An existing connection was forcibly closed by the remote host",
+             "the connection broke"),
+            ("Remote end closed connection without response", "the connection broke"),
+            ("[Errno 104] Connection reset by peer", "the connection broke"),
+            ("[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed (_ssl.c:1007)",
+             "the secure connection could not be checked"),
+        ):
+            with self.subTest(raw):
+                self.assertEqual(plain_reason(NetworkError(raw)), plain)
+                self.assertEqual(in_brackets(NetworkError(raw)), " (%s)" % plain)
+        self.assertIsNone(plain_reason(NetworkError("[Errno 5] something new")), "never shown raw")
+        self.assertEqual(in_brackets(NetworkError("[Errno 5] something new")), "")
+
+    def test_an_answer_says_nolgias_own_words_or_plain_ones_and_never_the_number(self):
+        storage = "<?xml version='1.0' encoding='UTF-8'?><Error><Code>ExpiredToken</Code></Error>"
+        for err, answer, upload in (
+            (ApiError(413, "Payload Too Large", "The file is over 5 GB."),
+             "NOLGIA answered: The file is over 5 GB.", "NOLGIA did not take the file: The file is over 5 GB."),
+            (ApiError(400, "Bad Request", "content_type is not accepted"),
+             "NOLGIA answered: content_type is not accepted.",
+             "NOLGIA did not take the file: content_type is not accepted."),
+            (ApiError(404, "Not Found"), "NOLGIA did not accept the request.", "NOLGIA did not take the file."),
+            (ApiError(403, "Upload failed", storage), "NOLGIA did not accept the request.",
+             "NOLGIA did not take the file."),
+            (ApiError(502, "Bad Gateway"), "NOLGIA is having trouble. Try again in a moment.",
+             "NOLGIA did not take the file."),
+            (ApiError(503), "NOLGIA is having trouble. Try again in a moment.", "NOLGIA did not take the file."),
+        ):
+            with self.subTest(str(err)):
+                self.assertEqual(answer_text(err), answer)
+                self.assertEqual(with_words("NOLGIA did not take the file", err), upload)
+                self.assertIn(str(err.status), str(err), "the log keeps the number")
 
 
 class ApiTest(unittest.TestCase):

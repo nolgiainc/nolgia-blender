@@ -19,7 +19,7 @@ import bpy
 import mathutils
 
 from .core import util
-from .core.api import ApiError, NetworkError
+from .core.api import ApiError, NetworkError, in_brackets, with_words
 from .core.commands import CommandError
 from .core.mainthread import ApprovalRequest, Quiet
 from .core.pyexec import run_python
@@ -703,8 +703,10 @@ def prepare_import(command, api, fallback_dir, snapshot):
     try:
         try:
             head = api.download(url, temp)
+        except ApiError as err:
+            raise CommandError(with_words("Could not download the asset from NOLGIA", err)) from err
         except NetworkError as err:
-            raise CommandError("Could not download the asset from NOLGIA (%s)." % err) from None
+            raise CommandError("Could not download the asset from NOLGIA%s." % in_brackets(err)) from err
         ext = util.import_extension(name, asset.get("mime_type"), head)
         if not ext:
             raise CommandError(
@@ -817,9 +819,9 @@ def finish_upload(command, result, api):
             filename=upload.get("filename"),
         )
     except ApiError as err:
-        raise CommandError("NOLGIA did not take the file: %s" % (err.detail or err.title or err.status)) from None
+        raise CommandError(with_words("NOLGIA did not take the file", err)) from err
     except NetworkError as err:
-        raise CommandError("Could not upload the file to NOLGIA (%s)." % err) from None
+        raise CommandError("Could not upload the file to NOLGIA%s." % in_brackets(err)) from err
     finally:
         shutil.rmtree(upload.get("cleanup") or "", ignore_errors=True)
     out = {"asset_id": asset.get("id")}

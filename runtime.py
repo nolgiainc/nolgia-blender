@@ -360,10 +360,12 @@ class Controller:
                 self.events.put(lambda: self._login_over(state, ""))
             except LoginError as err:
                 message = str(err)
+                if err.__cause__ is not None:  # the status number or the system's error, for the log only
+                    log("The sign in did not work: %s" % err.__cause__)
                 self.events.put(lambda: self._login_over(state, message))
             except Exception as err:
-                message = "Sign in failed: %s" % err
-                self.events.put(lambda: self._login_over(state, message))
+                log("The sign in did not work: %r" % err)
+                self.events.put(lambda: self._login_over(state, "Sign in failed. Try again."))
 
         threading.Thread(target=flow, name="nolgia-sign-in", daemon=True).start()
         self.bump()
