@@ -84,6 +84,14 @@ want to see it first.
 
 ## Tested on
 
+- **0.2.6** (failures in plain words, NOL-2952): when NOLGIA cannot be reached
+  or refuses something, the NOLGIA tab says what happened without a status
+  number or a system error; both go to the Blender console. Blender 4.2.23 LTS
+  on Linux, without a window, against the mock API: the end to end test (32
+  checks) passes. With nothing listening at NOLGIA's address, the tab said
+  "Cannot reach NOLGIA (the connection was refused). Trying again in 1 s." and
+  the console had "[Errno 111] Connection refused". Not run in a Blender with a
+  window, and not yet on Windows or macOS.
 - **0.2.5** (the cost line says what a turn typically costs on your model and
   the cap on a turn's own work, from nolgia-api #1378, instead of the flat
   minimum "each turn from 70 credits"): unit tests against the mock API; not
@@ -209,8 +217,8 @@ with the zip attached as `nolgia-blender-<version>.zip`; the website links to
 that exact name.
 
 ```sh
-blender --command extension build --source-dir . --output-filepath dist/nolgia-blender-0.2.5.zip
-blender --command extension validate dist/nolgia-blender-0.2.5.zip
+blender --command extension build --source-dir . --output-filepath dist/nolgia-blender-0.2.6.zip
+blender --command extension validate dist/nolgia-blender-0.2.6.zip
 ```
 
 Run the mock API on its own:
