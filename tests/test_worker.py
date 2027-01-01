@@ -2,6 +2,7 @@
 """The network worker against the mock API, with a thread standing in for
 Blender's main thread."""
 
+import re
 import socket
 import sys
 import threading
@@ -12,8 +13,8 @@ from unittest import mock
 import support
 
 from core import PLUGIN_VERSION
-from core.api import ApiClient
-from core.commands import CAPABILITIES, ActivityLog
+from core.api import ApiClient, ApiError, NetworkError, Unauthorized
+from core.commands import CAPABILITIES, ActivityLog, CommandError
 from core.mainthread import MainThreadExecutor, Quiet
 from core import util
 from core import worker as worker_module
@@ -371,14 +372,72 @@ class WorkerTest(unittest.TestCase):
         cid = support.enqueue(self.server, "info")
         self.assertEqual(support.wait_command(self.server, cid)["status"], "succeeded")
 
+    def test_the_top_line_is_in_plain_words_and_the_log_keeps_the_error(self):
+        """Whatever keeps NOLGIA away, the line has no status number and no
+        system error (only the seconds), and the log has both (NOL-2952)."""
+        again = "Trying again in"
+        for err, words in (
+            (NetworkError("[Errno 11001] getaddrinfo failed"),
+             "Cannot reach NOLGIA (this computer is not online)."),
+            (NetworkError("[WinError 10054] An existing connection was forcibly closed by the remote host"),
+             "Cannot reach NOLGIA (the connection broke)."),
+            (NetworkError("[Errno 5] something new"), "Cannot reach NOLGIA."),
+            (ApiError(503, "Service Unavailable"), "NOLGIA is having trouble."),
+            (ApiError(429, "Too Many Requests"), "NOLGIA asked us to slow down."),
+            (ApiError(400, "Bad Request", "machine_name is too long."),
+             "NOLGIA refused the connection: machine_name is too long."),
+            (ApiError(403, "Forbidden"), "NOLGIA refused the connection."),
+        ):
+            def fail(*args, **kwargs):
+                raise err
+            for call in ("register_session", "next_command"):  # the heartbeat's request and the long poll's
+                with self.subTest(call, error=str(err)):
+                    h = Harness(self.server.base_url, heartbeat=30)
+                    self.addCleanup(h.close)
+                    setattr(h.worker.api, call, fail)
+                    h.start()
+                    text = until(lambda: h.worker.status_text if h.worker.state == Status.RETRYING else None)
+                    self.assertRegex(text, "^%s %s [0-9]+ s\\.$" % (re.escape(words), again))
+                    until(lambda: "%s (%s)" % (text, err) in h.log)
+                    h.worker.kill()
+                    h.close()
+
+    def test_a_command_that_fails_on_the_way_says_it_in_plain_words(self):
+        """Files go to and from NOLGIA around a command: what the person and
+        NOLGIA Agent read about a failure there has no number either."""
+        offline = NetworkError("[Errno 11001] getaddrinfo failed")
+        refused = CommandError("NOLGIA did not take the file.")  # as ops.py says it, `from` NOLGIA's answer
+        refused.__cause__ = ApiError(413, "Payload Too Large")
+        failures = []
+
+        def prepare(command):
+            raise failures[-1]
+        h = self.start(prepare=prepare)
+        for err, words, logged in (
+            (offline, "Could not reach NOLGIA while moving files (this computer is not online).", str(offline)),
+            (ApiError(502, "Bad Gateway"), "NOLGIA is having trouble. Try again in a moment.",
+             "NOLGIA answered 502: Bad Gateway"),
+            (ApiError(404, "Not Found", "no such asset"), "NOLGIA answered: no such asset.",
+             "NOLGIA answered 404: no such asset"),
+            (Unauthorized(401, "Unauthorized"), "NOLGIA did not accept the sign in while moving files.",
+             "NOLGIA answered 401: Unauthorized"),
+            (refused, "NOLGIA did not take the file.", "NOLGIA answered 413: Payload Too Large"),
+        ):
+            with self.subTest(words):
+                failures.append(err)
+                done = support.wait_command(self.server, support.enqueue(self.server, "info"))
+                self.assertEqual((done["status"], done["error"]), ("failed", words))
+                until(lambda: h.activity.items()[0]["detail"] == words)
+                self.assertIn("Command info: %s" % logged, h.log)
+
     def test_comes_back_when_the_api_comes_back(self):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
         self.harness = Harness("http://127.0.0.1:%d/v1" % port).start()
         until(lambda: self.harness.worker.state == Status.RETRYING, timeout=5)
-        self.assertIn("Cannot reach NOLGIA", self.harness.worker.status_text)
-        self.assertIn("Trying again in", self.harness.worker.status_text)
+        self.assertRegex(self.harness.worker.status_text,
+                         r"^Cannot reach NOLGIA \(the connection was refused\)\. Trying again in \d+ s\.$")
         late = support.start_mock(port=port)
         try:
             until(lambda: self.harness.worker.state == Status.CONNECTED, timeout=15)

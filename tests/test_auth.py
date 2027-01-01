@@ -119,8 +119,33 @@ class DeviceLoginTest(unittest.TestCase):
         class Down(FakeApi):
             def start_device_auth(self, client_id, scope):
                 raise NetworkError("connection refused")
-        with self.assertRaisesRegex(LoginError, "Could not reach NOLGIA"):
+        with self.assertRaises(LoginError) as said:
             DeviceLogin(Down([])).start()
+        self.assertEqual(str(said.exception), "Could not reach NOLGIA to sign in (the connection was refused).")
+        self.assertEqual(str(said.exception.__cause__), "connection refused", "the log gets the system's own error")
+
+    def test_a_refused_sign_in_leaves_the_number_to_the_log(self):
+        class Refusing(FakeApi):
+            def __init__(self, err):
+                super().__init__([])
+                self.err = err
+
+            def start_device_auth(self, client_id, scope):
+                raise self.err
+        for err, words in (
+            (ApiError(503, "Service Unavailable"), "NOLGIA did not start the sign in."),
+            (ApiError(400, "Bad Request", "unknown client_id"), "NOLGIA did not start the sign in: unknown client_id."),
+        ):
+            with self.subTest(str(err)):
+                with self.assertRaises(LoginError) as said:
+                    DeviceLogin(Refusing(err)).start()
+                self.assertEqual(str(said.exception), words)
+                self.assertIs(said.exception.__cause__, err)
+        login, prompt, _ = self.run_login([ApiError(400, "Bad Request")])
+        with self.assertRaises(LoginError) as said:
+            login.wait_for_token(prompt)
+        self.assertEqual(str(said.exception), "Sign in failed.")
+        self.assertEqual(said.exception.__cause__.status, 400)
 
 
 class DeviceLoginAgainstMock(unittest.TestCase):
