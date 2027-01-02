@@ -91,6 +91,15 @@ want to see it first.
 
 ## Tested on
 
+- **0.2.7** (the NOLGIA tab says when a newer version is out, NOL-3286): one
+  line with the version, what changed, Update and Not now. Against the mock
+  API with a made up newer version. macOS 27.2 with Blender 5.2.2: the end to
+  end test (32 checks) passes, the line shows, and Not now hides it. With
+  Blender's Allow Online Access off, NOLGIA asks for nothing. Windows with
+  Blender 5.3.1 at 150% scaling: a note of 200 characters shows in full, Not
+  now still holds after a restart, the line comes back for the next version,
+  and Update opens the plugin's page. In a sidebar narrower than about 290
+  pixels on that screen, the word Update is cut short.
 - **0.2.6** (failures in plain words, NOL-2952): when NOLGIA cannot be reached
   or refuses something, the NOLGIA tab says what happened without a status
   number or a system error; both go to the Blender console. Blender 4.2.23 LTS
@@ -225,8 +234,8 @@ with the zip attached as `nolgia-blender-<version>.zip`; the website links to
 that exact name.
 
 ```sh
-blender --command extension build --source-dir . --output-filepath dist/nolgia-blender-0.2.6.zip
-blender --command extension validate dist/nolgia-blender-0.2.6.zip
+blender --command extension build --source-dir . --output-filepath dist/nolgia-blender-0.2.7.zip
+blender --command extension validate dist/nolgia-blender-0.2.7.zip
 ```
 
 Run the mock API on its own:
