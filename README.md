@@ -32,6 +32,13 @@ on, and it lists every command it runs.
    NOLGIA Agent, then press Enter (or click Send). Each command it runs here shows up in the
    Activity list. Click Pause (or turn Connected off) to stop at any time.
 
+When a newer version is out, the NOLGIA tab says so, with what changed. Update
+opens the plugin's page on nolgia.ai, with the download and the steps, and Not
+now hides the line until the next version. The plugin reads the newest version
+from NOLGIA's public list when Blender starts and about every 6 hours, without
+your sign in. It installs nothing by itself, and it does not look while
+Blender's own Allow Online Access is off (Preferences, System).
+
 ### The chat with NOLGIA Agent
 
 The NOLGIA Agent part of the tab is a chat with your NOLGIA Agent, which
@@ -177,6 +184,7 @@ code, so the plugin refuses to connect while Ask before running code is on.
 | `NOLGIA_BRIDGE_AUTOCONNECT=1` | connect as soon as Blender starts (with a window) |
 | `NOLGIA_ASK_BEFORE_RUN=0/1` | set Ask before running code |
 | `NOLGIA_ALLOW_AGENT=0/1` | set Allow NOLGIA Agent |
+| `NOLGIA_UPDATE_CHECK=0` | do not look for a newer version of the plugin |
 | `NOLGIA_INSTANCE_ID` | fixed session id for this Blender (render farms running many Blenders) |
 | `NOLGIA_EXPORT_DIR` | where `export` `blend` puts copies of unsaved files |
 

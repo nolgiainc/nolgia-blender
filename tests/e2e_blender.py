@@ -89,6 +89,25 @@ class Layout:
 
 states = []
 ui.draw_nolgia(Layout(), bpy.context); states.append('connected')
+# A newer plugin is out: the line with what changed, except while a request
+# waits for an answer; then Not now.
+ctl.updates.notice = {'version': '99.0.0', 'text': 'You have this one, and 99.0.0 is out.', 'note': 'It is faster.',
+                      'url': 'https://nolgia.ai/plugins/blender'}
+def update_drawn():
+    first = len(labels)
+    ui.draw_nolgia(Layout(), bpy.context)
+    drawn = ' '.join(labels[first:])
+    assert ('99.0.0 is out.' in drawn) == ('It is faster.' in drawn), drawn
+    return '99.0.0 is out.' in drawn
+assert update_drawn(); states.append('a newer version')
+ctl.executor.approvals.append(PendingApproval(Ticket(Command({'id': 'u', 'kind': 'run', 'args': {'code': 'x'}})),
+                                              ApprovalRequest('A request', ['x'], 'n/a')))
+try:
+    assert not update_drawn(), 'a request comes first'
+finally:
+    ctl.executor.approvals.clear()
+assert bpy.ops.nolgia.update_not_now() == {'FINISHED'} and not update_drawn()
+assert ctl.prefs().update_dismissed == '99.0.0', ctl.prefs().update_dismissed
 # Background work the Agent finished after its reply: one plain line, never
 # the row's own text (the platform's prompt to the Agent, shell commands and all).
 chat = ctl.chat
@@ -421,7 +440,7 @@ def main():
         def panel_draws():
             res = expect_ok(caller.command("run", {"language": "python", "code": UI_PROBE}))
             value = res["value"]
-            assert value["states"] == ["connected", "background work row", "preferences", "approval", "signed out"], value
+            assert value["states"] == ["connected", "a newer version", "background work row", "preferences", "approval", "signed out"], value
             assert value["labels"] > 10 and value["dialog_has_title"], value
 
         checks.check("panel draws in every state", panel_draws)

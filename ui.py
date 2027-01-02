@@ -61,6 +61,7 @@ class NOLGIA_Preferences(bpy.types.AddonPreferences):
     token: StringProperty(name="Token", subtype="PASSWORD", options={"HIDDEN"})
     account_email: StringProperty(name="Account", options={"HIDDEN"})
     token_expires_at: FloatProperty(name="Token expires", options={"HIDDEN"})
+    update_dismissed: StringProperty(name="Not now was pressed for", options={"HIDDEN"})
     connected: BoolProperty(
         name="Connected",
         description="Let NOLGIA send commands to this Blender. Turn off to pause",
@@ -94,6 +95,7 @@ def draw_nolgia(layout, context, in_prefs=False):
         layout.label(text="NOLGIA is loading...")
         return
     draw_status(layout, context, ctl)
+    draw_update(layout, context, ctl)
     if ctl.login is None and ctl.signed_in:
         draw_settings(layout, context, ctl, prefs)
     draw_activity(layout, context, ctl, prefs, box=True)
@@ -132,6 +134,21 @@ def draw_status(layout, context, ctl):
         if len(pending.request.lines) > 6:
             box.operator("nolgia.review_request", text="Show all", icon="TEXT").command_id = pending.id
         _answer_buttons(box, ctl, pending, "panel")
+
+
+def draw_update(layout, context, ctl):
+    """A newer NOLGIA for Blender is out (core/update.py). It waits while the
+    person signs in or has a request to answer: those come first."""
+    notice = ctl.updates.notice
+    if notice is None or ctl.login is not None or ctl.executor.approvals:
+        return
+    box = layout.box()
+    _wrapped(box, notice["text"], context, 52, icon="INFO")
+    if notice["note"]:
+        _wrapped(_faint(box).column(), notice["note"], context, 52)
+    row = box.row(align=True)
+    row.operator("nolgia.update_open", icon="URL")
+    row.operator("nolgia.update_not_now")
 
 
 def _answer_buttons(layout, ctl, pending, place):
@@ -400,6 +417,7 @@ class VIEW3D_PT_nolgia(bpy.types.Panel):
             self.layout.label(text="NOLGIA is loading...")
             return
         draw_status(self.layout, context, ctl)
+        draw_update(self.layout, context, ctl)
 
 
 def _signed_in_here():
@@ -597,6 +615,26 @@ class NOLGIA_OT_sign_out(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class NOLGIA_OT_update_open(bpy.types.Operator):
+    bl_idname = "nolgia.update_open"
+    bl_label = "Update"
+    bl_description = "Open the page of NOLGIA for Blender on nolgia.ai, with the download and the steps"
+
+    def execute(self, context):
+        _ctl().updates.open()
+        return {"FINISHED"}
+
+
+class NOLGIA_OT_update_not_now(bpy.types.Operator):
+    bl_idname = "nolgia.update_not_now"
+    bl_label = "Not now"
+    bl_description = "Hide this until the next version is out"
+
+    def execute(self, context):
+        _ctl().updates.not_now()
+        return {"FINISHED"}
+
+
 class NOLGIA_OT_pause(bpy.types.Operator):
     bl_idname = "nolgia.pause"
     bl_label = "Pause"
@@ -775,6 +813,8 @@ CLASSES = (
     NOLGIA_OT_open_sign_in_page,
     NOLGIA_OT_copy_code,
     NOLGIA_OT_sign_out,
+    NOLGIA_OT_update_open,
+    NOLGIA_OT_update_not_now,
     NOLGIA_OT_pause,
     NOLGIA_OT_approve,
     NOLGIA_OT_deny,
