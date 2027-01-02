@@ -27,6 +27,7 @@ from .core.chat import AgentChat, ChatStore, Link
 from .core.commands import ActivityLog, CommandError
 from .core.instance import lease_instance_id
 from .core.mainthread import MainThreadExecutor, Quiet
+from .core.update import UpdateCheck
 from .core.worker import BridgeWorker, Status
 
 PACKAGE = __package__
@@ -85,6 +86,18 @@ class Controller:
         self._heartbeat_after = False
         self.quiet = ops.QUIET
         self.chat = AgentChat(self, quiet=self.quiet)
+        # The line that says a newer plugin is out. _startup() switches it on.
+        self.updates = UpdateCheck(
+            read=lambda: ApiClient(base_url_from_env()).list_desktop_apps(),
+            dismissed=self._update_dismissed,
+            dismiss=self._dismiss_update,
+            open_url=lambda url: bpy.ops.wm.url_open(url=url),
+            bump=self.bump,
+            log=log,
+            # Blender's own setting Allow Online Access (Preferences, System).
+            allowed=lambda: getattr(bpy.app, "online_access", True),
+            quiet=self.quiet,
+        )
 
     # The chat calls these from its own thread.
 
@@ -133,6 +146,14 @@ class Controller:
 
     def bump(self):
         self.version += 1
+
+    def _update_dismissed(self):
+        prefs = self.prefs()
+        return prefs.update_dismissed if prefs is not None else ""
+
+    def _dismiss_update(self, version):
+        self.set_pref("update_dismissed", version)
+        _mark_prefs_dirty()
 
     # ---------------------------------------------------------- status
 
@@ -550,6 +571,7 @@ class Controller:
         if restore:
             _restore_chat_input(restore)
             self.bump()
+        self.updates.tick()
         if self.worker is not None:
             if time.monotonic() - self._last_snapshot > 1.0:
                 self.update_snapshot()
@@ -582,6 +604,7 @@ class Controller:
 
     def shutdown(self, wait=0.0):
         self.cancel_sign_in()
+        self.updates.stop()
         self.quiet.close()  # nothing waits on a hold from here on
         self.chat.close()
         worker = self.worker
@@ -645,6 +668,8 @@ def _startup():
     if controller is None or bpy.app.background:
         return None
     controller.apply_env()
+    if env_flag("NOLGIA_UPDATE_CHECK") is not False:
+        controller.updates.start()
     prefs = controller.prefs()
     wanted = env_flag("NOLGIA_BRIDGE_AUTOCONNECT") or (prefs is not None and prefs.connected)
     if wanted and controller.signed_in:
